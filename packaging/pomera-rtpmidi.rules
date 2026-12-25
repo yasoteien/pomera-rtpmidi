@@ -1,0 +1,11 @@
+// The person logged in at the Pomera itself may turn the RTP-MIDI receiver on and off without a
+// password. This covers starting these two units and nothing else. Logins over ssh are not local.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        (action.lookup("unit") == "pomera-rtpmidi-on.service" ||
+         action.lookup("unit") == "pomera-rtpmidi-off.service") &&
+        action.lookup("verb") == "start" &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

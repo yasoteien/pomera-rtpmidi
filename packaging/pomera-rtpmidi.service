@@ -1,0 +1,44 @@
+[Unit]
+Description=RTP-MIDI receiver for USB MIDI outputs
+Documentation=https://github.com/yasoteien/pomera-rtpmidi
+After=NetworkManager.service sound.target
+
+[Service]
+ExecStart=/usr/bin/pomera-rtpmidi run
+Restart=on-failure
+RestartSec=2
+
+# The USB and Wi-Fi interrupts of the Pomera arrive on CPU 0.
+CPUAffinity=2
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=35
+CPUSchedulingResetOnFork=yes
+
+User=pomera-rtpmidi
+SupplementaryGroups=audio
+ProtectSystem=strict
+PrivateTmp=yes
+StateDirectory=pomera-rtpmidi
+RuntimeDirectory=pomera-rtpmidi
+DevicePolicy=closed
+DeviceAllow=char-alsa rw
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_NETLINK AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

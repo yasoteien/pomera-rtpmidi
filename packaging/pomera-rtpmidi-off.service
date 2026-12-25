@@ -1,0 +1,11 @@
+[Unit]
+Description=Turn the RTP-MIDI receiver off
+Documentation=https://github.com/yasoteien/pomera-rtpmidi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pomera-rtpmidi off --plain
+StandardInput=null
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
