@@ -20,7 +20,7 @@ iPhone・iPad・Mac  ──Wi-Fi──▶  ポメラ  ──USB──▶  MIDI �
 - USB でつなぐ MIDI 音源、または USB-MIDI インターフェースと MIDI 音源
 - 送信側のアプリ
   - iPhone・iPad: Retro MIDI Player Mobile（設定の「実験的機能」にある RTP-MIDI をオンにします）
-  - Mac: 専用の接続アプリ「RTP-MIDI LAN接続」を準備中です
+  - Mac: [RTP-MIDI LAN接続](https://github.com/yasoteien/rtp-midi-lan-connect)
 - ポメラと送信側が、同じ Wi-Fi につながっていること
 
 ## インストール
@@ -108,7 +108,7 @@ RTP-MIDI には、暗号化もパスワード（認証）もありません。�
 
 | 送信側 | MIDI 出力 | 結果 |
 |---|---|---|
-| Mac の「RTP-MIDI LAN接続」 1.0.0（準備中のアプリ） | 仮想 MIDI 機器（Debian 13 の PC） | 音符と、音源の長い設定データ（SysEx）が、欠けずに届くことを確認 |
+| Mac の「RTP-MIDI LAN接続」 1.0.0 | 仮想 MIDI 機器（Debian 13 の PC） | 音符と、音源の長い設定データ（SysEx）が、欠けずに届くことを確認 |
 | 試験用の送信プログラム | Steinberg UR22C の MIDI 端子（ポメラ DM250） | 送ったデータが、欠けずに出力されることを確認 |
 
 MIDIFlex4 と MU2000 は、ポメラで接続先として認識されることを確認しています。
