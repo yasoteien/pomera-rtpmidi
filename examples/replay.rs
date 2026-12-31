@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Reads a script of datagrams and prints what the engine does. tests/compare.py uses it.
+//! Reads a script of datagrams and prints what the engine does.
 //! Input:  `<tick> <endpoint> <c|d> <a.b.c.d> <port> <hex>` or `<tick>` alone.
 use pomera_rtpmidi::engine::*;
 use std::io::{BufRead, Write};

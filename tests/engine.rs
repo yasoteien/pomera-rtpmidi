@@ -240,3 +240,82 @@ fn sysex_in_pieces() {
     b.midi(&[0xf7, 4, 0xf7], 0, 1000);
     assert_eq!(b.run(1001), [[0xf0, 1, 2, 3, 4, 0xf7]]);
 }
+
+/// One clock exchange started by the sender. Its clock is `offset` ahead of ours; the two legs
+/// that decide the round trip take `there` and `back`.
+fn exchange(b: &mut Bench, offset: u64, now: i64, there: u64, back: u64) {
+    let t1 = now as u64 + offset;
+    let mut d = vec![0xff, 0xff, b'C', b'K'];
+    d.extend(b.ssrc.to_be_bytes());
+    d.extend([2, 0, 0, 0]);
+    for t in [t1, now as u64 + there, t1 + there + back] {
+        d.extend(t.to_be_bytes());
+    }
+    b.give(Sock::Data, &d, now + (there + back) as i64);
+}
+/// How late a note comes out that the sender wants played 100 ms from `now`.
+fn lateness(b: &mut Bench, offset: u64, now: i64) -> i64 {
+    b.midi(&ON, now as u64 + offset + 1000, now);
+    (now..now + 20_000).find(|&t| !b.run(t).is_empty()).unwrap() - (now + 1000)
+}
+
+#[test]
+fn one_slow_clock_exchange_does_not_shift_the_music() {
+    for (there, back) in [(4000, 50), (50, 4000)] {
+        for original in [true, false] {
+            let mut b = Bench::new(original);
+            b.connect(1000);
+            exchange(&mut b, 500_000, 1000, 50, 50);
+            exchange(&mut b, 500_000, 201_000, there, back);
+            let late = lateness(&mut b, 500_000, 210_000).abs();
+            assert!(if original { late >= 900 } else { late <= 10 }, "{original} {there} {back}: {late}");
+        }
+    }
+}
+
+#[test]
+fn a_slow_first_clock_exchange_is_replaced_by_a_better_one() {
+    let mut b = Bench::new(false);
+    b.connect(1000);
+    exchange(&mut b, 500_000, 1000, 4000, 50);
+    exchange(&mut b, 500_000, 20_000, 50, 50);
+    assert!(lateness(&mut b, 500_000, 21_000).abs() <= 10);
+}
+
+#[test]
+fn a_clock_that_really_jumped_is_followed_at_once() {
+    let mut b = Bench::new(false);
+    b.connect(1000);
+    exchange(&mut b, 500_000, 1000, 50, 50);
+    exchange(&mut b, 450_000, 201_000, 60, 60); // the sender slept for five seconds
+    assert!(lateness(&mut b, 450_000, 202_000).abs() <= 10);
+}
+
+#[test]
+fn slow_drift_is_followed_for_hours() {
+    // 50 ppm apart, round trips of 5 to 25 ms and a 300 ms one now and then.
+    let mut b = Bench::new(false);
+    b.connect(1000);
+    for i in 0..720i64 {
+        let now = 1000 + i * 200_000;
+        let offset = (500_000 + now / 20_000) as u64;
+        let (there, back) = if i % 7 == 3 { (2900, 100) } else { (25 + (i * 37 % 100) as u64, 25 + (i * 53 % 100) as u64) };
+        exchange(&mut b, offset, now, there, back);
+        let late = lateness(&mut b, offset, now + 5000);
+        assert!(late.abs() <= 100, "{i}: {late}");
+    }
+}
+
+#[test]
+fn asks_again_soon_while_the_clock_is_uncertain() {
+    let mut b = Bench::new(false);
+    b.connect(400_000);
+    let probes = |b: &mut Bench, from: i64, to: i64| {
+        (from..to).step_by(100).filter(|&t| { let mut out = Vec::new(); b.e.tick(t, &mut out); sent(&out, b"CK") > 0 }).count()
+    };
+    exchange(&mut b, 500_000, 400_000, 4000, 50);
+    let n = probes(&mut b, 405_000, 600_000);
+    assert!((2..=5).contains(&n), "{n}");
+    exchange(&mut b, 500_000, 600_000, 50, 50);
+    assert!(probes(&mut b, 601_000, 890_000) <= 1);
+}

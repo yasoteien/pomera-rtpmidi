@@ -89,6 +89,22 @@ struct Clock {
     last_remote: Option<i64>,
     remote_minus_local: f64,
     synchronized: bool,
+    best: Option<Sample>,
+}
+
+/// A measured clock offset. The true one is within `error` ticks of it.
+#[derive(Clone, Copy)]
+struct Sample {
+    offset: f64,
+    error: f64,
+    at: i64,
+}
+
+impl Sample {
+    /// Two clocks drift apart by up to 100 ppm, so an old measurement is worth less.
+    fn error_at(&self, now: i64) -> f64 {
+        self.error + (now - self.at).max(0) as f64 * 1e-4
+    }
 }
 
 impl Clock {
@@ -120,6 +136,30 @@ impl Clock {
         self.remote_minus_local = remote_minus_local;
         self.synchronized = true;
     }
+
+    /// One exchange says where the other clock is only to within half its round trip: nobody knows
+    /// which leg was slow. Taking every one as exact made the music late by half of any network
+    /// delay until the next exchange, so a worse measurement does not replace a better one, unless
+    /// the two cannot both be true. Then the sender's clock has jumped, for example in sleep.
+    fn measured(&mut self, offset: f64, round_trip: i128, now: i64) {
+        if round_trip < 0 {
+            return;
+        }
+        let new = Sample { offset, error: round_trip as f64 / 2.0 + 1.0, at: now };
+        if let Some(best) = self.best {
+            let old = best.error_at(now);
+            if new.error > old && (new.offset - best.offset).abs() <= new.error + old {
+                return;
+            }
+        }
+        self.best = Some(new);
+        self.set(offset);
+    }
+
+    /// Not known to within 25 ms.
+    fn uncertain(&self, now: i64) -> bool {
+        self.best.is_none_or(|b| b.error_at(now) > 250.0)
+    }
 }
 
 struct Session {
@@ -133,6 +173,8 @@ struct Session {
     data_invited: bool,
     last_activity: i64,
     last_probe: i64,
+    /// Early clock exchanges asked for because the clock was still uncertain.
+    early_probes: u8,
     feedback: Option<i64>,
     generation: u64,
     // stream
@@ -221,6 +263,7 @@ impl Session {
             data_invited: false,
             last_activity: now,
             last_probe: 0,
+            early_probes: 0,
             feedback: None,
             generation,
             reorder: Reorder::default(),
@@ -237,6 +280,11 @@ impl Session {
 
     fn connected(&self) -> bool {
         self.control.is_some() && self.data_invited
+    }
+
+    fn next_probe(&self, original: bool) -> i64 {
+        let early = !original && self.early_probes < 5 && self.clock.uncertain(self.last_probe);
+        self.last_probe + if early { 2 } else { 30 } * TICKS_PER_SEC
     }
 }
 
@@ -267,7 +315,7 @@ impl Engine {
             let mut near = |x: i64| t = Some(t.map_or(x, |t| t.min(x)));
             near(s.last_activity + self.options.timeout + 1);
             if s.connected() {
-                near(s.last_probe + 30 * TICKS_PER_SEC);
+                near(s.next_probe(self.options.original));
             }
             if let Some((&first, &(_, arrived))) = s.reorder.pending.iter().next() {
                 let gap = first - s.reorder.expected.unwrap_or(first);
@@ -286,7 +334,10 @@ impl Engine {
                 continue;
             }
             if let (true, Some(to)) = (s.connected(), s.data) {
-                if now - s.last_probe >= 30 * TICKS_PER_SEC {
+                if now >= s.next_probe(self.options.original) {
+                    if now - s.last_probe < 30 * TICKS_PER_SEC {
+                        s.early_probes += 1;
+                    }
                     s.last_probe = now;
                     let data = clock_packet(s.local_ssrc, 0, [now as u64, 0, 0]);
                     out.push(Action::Send { ep, sock: Sock::Data, to, data });
@@ -571,14 +622,25 @@ impl Engine {
             let data = clock_packet(s.local_ssrc, count, t);
             out.push(Action::Send { ep, sock, to: from, data });
         };
+        let original = self.options.original;
+        let mut measured = |offset, round_trip| {
+            if original {
+                s.clock.set(offset);
+            } else {
+                s.clock.measured(offset, round_trip, now);
+            }
+        };
         match d[8] {
             0 => reply(1, [t1, now as u64, 0]),
             1 if d.len() >= 28 => {
                 let t2 = be64(d, 20);
                 reply(2, [t1, t2, now as u64]);
-                s.clock.set(-(Clock::middle(t1, now as u64) - t2 as f64));
+                measured(-(Clock::middle(t1, now as u64) - t2 as f64), now as i128 - t1 as i128);
             }
-            2 if d.len() >= 36 => s.clock.set(Clock::middle(t1, be64(d, 28)) - be64(d, 20) as f64),
+            2 if d.len() >= 36 => {
+                let t3 = be64(d, 28);
+                measured(Clock::middle(t1, t3) - be64(d, 20) as f64, t3 as i128 - t1 as i128);
+            }
             _ => {}
         }
     }
